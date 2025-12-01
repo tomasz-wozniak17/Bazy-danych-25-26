@@ -1,0 +1,254 @@
+\documentclass{beamer}
+
+% ----------- Ustawienia języka i polskich znaków -----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[polish]{babel}
+\usepackage{lmodern}
+
+% ----------- Motyw beamera -----------
+\usetheme{Madrid}
+\usecolortheme{default}
+
+% ----------- Pakiety dodatkowe -----------
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{graphicx}
+
+% ----------- Ustawienia dla kodu -----------
+\lstset{
+  language=Python,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{blue},
+  commentstyle=\color{gray},
+  showstringspaces=false,
+  breaklines=true,
+}
+
+% ----------- Metadane prezentacji -----------
+
+\title[MySQL + Python + AAPL]{Wysokopoziomowa integracja MySQL z Pythonem\\
+na przykładzie analizy opcji PUT}
+\subtitle{Realne dane rynkowe z Yahoo Finance (yfinance)}
+\author{\textcolor{blue!60!black}{Tomasz Woźniak}}
+\date{} % np. \date{grudzień 2025}
+
+\begin{document}
+
+% ------------------ Strona tytułowa z logotypami ------------------
+\begin{frame}
+  \vspace*{0.2cm} % obniżenie tytułu
+  \titlepage
+  \vspace{-1.2cm}
+  \begin{center}
+    \includegraphics[height=1.5cm]{mysql-logo.png}\hspace{0.7cm}
+    \includegraphics[height=1.5cm]{python-logo.png}\hspace{0.7cm}
+    \includegraphics[height=1.5cm]{yahoo-logo.png}
+  \end{center}
+\end{frame}
+
+% ------------------ Wprowadzenie -------------------
+\begin{frame}{Cel prezentacji}
+  \begin{itemize}
+    \item Omówienie \textbf{wysokopoziomowej integracji}:
+      \begin{itemize}
+      \vspace{0.1cm}
+        \item Python (\texttt{pandas}, \texttt{yfinance}),
+        \item MySQL jako magazyn danych,
+        \item SQLAlchemy jako warstwa dostępu.
+      \end{itemize}
+    \vspace{0.2cm}
+    \item Działanie na \textbf{rzeczywistych danych AAPL} z Yahoo Finance.
+    \vspace{0.2cm}
+    \item Na podstawie danych:
+      \begin{itemize}
+      \vspace{0.1cm}
+        \item policzyć wartość wewnętrzną opcji,
+        \item wskazać ex post najlepszy dzień na wykonanie,
+        \item pokazać prosty wykres z Pythona.
+      \end{itemize}
+  \end{itemize}
+\end{frame}
+% ------------------ Działanie opcji -------------------
+\begin{frame}{Jak działa opcja PUT?}
+  \begin{itemize}
+    \item Opcja \textbf{PUT} daje prawo (nie obowiązek) do \textbf{sprzedaży} aktywa
+          po z góry ustalonej cenie \textbf{K (strike)}.
+    \vspace{0.25cm}
+
+    \item Wartość wewnętrzna opcji w danym dniu:
+      \[
+        \text{intrinsic value} = \max(K - S_t,\; 0)
+      \]
+      gdzie \( S_t \) to cena akcji w dniu \( t \).
+    \vspace{0.25cm}
+
+    \item \textbf{Gdy cena akcji spada poniżej strike, wartość PUT rośnie}.  
+          Gdy cena jest powyżej strike – opcja traci wartość wewnętrzną (wynosi 0).
+    \vspace{0.25cm}
+
+    \item W analizie \textbf{ex post}:  
+          możemy sprawdzić, w którym dniu opcja miałaby \textbf{największą wartość},
+          czyli byłby to idealny moment na wykonanie.
+  \end{itemize}
+\end{frame}
+
+
+% --------- Instalacja narzędzi -----------------
+\begin{frame}[fragile]{Instalacja narzędzi}
+  \textbf{Biblioteki:}
+  \begin{itemize}
+    \item \texttt{SQLAlchemy} + \texttt{pymysql} – połączenie z MySQL,
+    \item \texttt{pandas} – analiza danych,
+    \item \texttt{matplotlib} – wykresy,
+    \item \texttt{yfinance} – dane giełdowe z Yahoo.
+  \end{itemize}
+  \vspace{0.3cm}
+  \textbf{Instalacja :}
+\begin{lstlisting}[language=bash]
+pip install 
+sqlalchemy pymysql pandas matplotlib yfinance
+\end{lstlisting}
+\end{frame}
+
+% --------- Połączenie z MySQL -----------------
+\begin{frame}[fragile]{Połączenie Pythona z MySQL}
+  \textbf{Plik \texttt{config.py}:}
+\begin{lstlisting}
+MYSQL_USER = "root"
+MYSQL_PASSWORD = "RootHaslo123!"
+MYSQL_HOST = "localhost"
+MYSQL_PORT = 3306
+MYSQL_DB = "options_demo"
+\end{lstlisting}
+
+  \textbf{Silnik SQLAlchemy:}
+\begin{lstlisting}
+from sqlalchemy import create_engine
+import config
+
+engine = create_engine(
+    f"mysql+pymysql://{config.MYSQL_USER}:"
+    f"{config.MYSQL_PASSWORD}@{config.MYSQL_HOST}:"
+    f"{config.MYSQL_PORT}/{config.MYSQL_DB}",
+    echo=False,
+    future=True,
+)
+\end{lstlisting}
+
+\end{frame}
+
+% --------- Pobieranie i zapis danych ---------
+\begin{frame}[fragile]{Dane AAPL z Yahoo Finance \texorpdfstring{$\rightarrow$}{->} MySQL}
+  \textbf{Pobranie danych z Yahoo Finance:}
+\begin{lstlisting}
+import yfinance as yf
+import pandas as pd
+
+df = yf.download("AAPL", start="2024-01-01", end="2025-01-01")
+df = df.reset_index()
+df = df.rename(columns={"Date": "date", "Close": "price"})
+df = df[["date", "price"]]
+\end{lstlisting}
+
+  \textbf{Zapis do bazy (tabela \texttt{market\_data}):}
+\begin{lstlisting}
+df["ticker"] = "AAPL"
+df.to_sql("market_data", con=engine,
+          if_exists="replace", index=False)
+\end{lstlisting}
+
+  \small
+  Otrzymujemy w MySQL tabelę z prawdziwą historią cen AAPL.
+\end{frame}
+
+% --------- Podstawowe zapytania -----------------
+\begin{frame}[fragile]{Podstawowe zapytania do bazy}
+  \textbf{Liczba obserwacji dla AAPL:}
+\begin{lstlisting}
+q = """
+SELECT COUNT(*) AS n_rows
+FROM market_data
+WHERE ticker = 'AAPL'
+"""
+df_count = pd.read_sql(q, con=engine)
+\end{lstlisting}
+  \small
+  Sprawdzamy, ile dni handlowych mamy w bazie.
+
+  \vspace{0.3cm}
+  \textbf{Minimalna i maksymalna cena:}
+\begin{lstlisting}
+q2 = """
+SELECT MIN(price) AS min_price,
+       MAX(price) AS max_price
+FROM market_data
+WHERE ticker = 'AAPL'
+"""
+df_min_max = pd.read_sql(q2, con=engine)
+\end{lstlisting}
+  \small
+  Dostajemy zakres cen, na których będziemy analizować opcję PUT.
+\end{frame}
+
+% --------- Analiza PUT -----------------
+\begin{frame}[fragile]{Wartość wewnętrzna opcji PUT}
+  \textbf{Wczytanie danych z MySQL:}
+\begin{lstlisting}
+df = pd.read_sql(
+    "SELECT date, price FROM market_data "
+    "WHERE ticker = 'AAPL' ORDER BY date",
+    con=engine
+)
+\end{lstlisting}
+
+  \textbf{Obliczenie wartości wewnętrznej (PUT):}
+\begin{lstlisting}
+K = 190  # strike
+df["intrinsic"] = (K - df["price"]).clip(lower=0)
+\end{lstlisting}
+
+  \small
+  Dla każdego dnia liczymy, ile warta byłaby opcja PUT:
+  jeśli cena akcji < K, opcja ma dodatnią wartość wewnętrzną,
+  jeśli cena > K, wartość wewnętrzna = 0.
+\end{frame}
+
+% --------- Wybór najlepszego dnia -----------------
+\begin{frame}[fragile]{Najlepszy dzień na wykonanie (ex post)}
+\begin{lstlisting}
+best_idx = df["intrinsic"].idxmax()
+best_row = df.loc[best_idx]
+
+best_date = best_row["date"]
+best_value = best_row["intrinsic"]
+
+print("Najlepszy dzień:", best_date)
+print("Maksymalna wartość:", best_value)
+\end{lstlisting}
+
+\small
+Interpretacja:
+\begin{itemize}
+  \item \texttt{idxmax()} wskazuje dzień z najwyższą wartością wewnętrzną,
+  \item to jest \textbf{ex post idealny moment} na wykonanie opcji,
+\end{itemize}
+\end{frame}
+
+% --------- Podsumowanie -----------------
+\begin{frame}{Podsumowanie}
+  \begin{itemize}
+    \item Python + \texttt{pandas}, \texttt{yfinance} oraz MySQL
+          umozliwiająą wygodny, \textbf{wysokopoziomowy} przepływ danych.
+    \vspace{0.1cm}
+    \item SQLAlchemy ukrywa szczegóły połączenia i ułatwia pracę
+          z bazą (\texttt{to\_sql}, \texttt{read\_sql}).
+    \vspace{0.1cm}
+    \item Logika analizy opcji wykonywana jest w Pythonie,
+          a baza pełni rolę trwałego magazynu danych.
+    \vspace{0.1cm}
+    \item Korzystamy z \textbf{realnych danych rynkowych} AAPL, podobne metody możemy zastosować do ilustracji ryzyka, ochrony portfela i strategii inwestycyjnych
+  \end{itemize}
+\end{frame}
+
+\end{document}
